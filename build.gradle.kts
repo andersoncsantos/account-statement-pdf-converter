@@ -4,6 +4,7 @@ plugins {
 	id("org.springframework.boot") version "3.3.7"
 	id("io.spring.dependency-management") version "1.1.7"
 	id("com.github.davidmc24.gradle.plugin.avro") version "1.9.1"
+	id("org.sonarqube") version "7.1.0.6387"
 }
 
 group = "com.anderson"

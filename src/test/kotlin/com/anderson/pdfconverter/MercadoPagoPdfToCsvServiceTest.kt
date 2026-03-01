@@ -1,4 +1,4 @@
-package com.anderson.pdf_converter
+package com.anderson.pdfconverter
 
 import java.io.File
 import java.io.FileInputStream

@@ -1,4 +1,4 @@
-package com.anderson.pdf_converter
+package com.anderson.pdfconverter
 
 import com.anderson.pdfconverter.domain.model.Transaction
 import com.anderson.pdfconverter.adapters.avro.TransactionMapper

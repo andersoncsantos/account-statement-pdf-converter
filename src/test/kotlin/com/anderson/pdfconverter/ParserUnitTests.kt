@@ -1,4 +1,4 @@
-package com.anderson.pdf_converter
+package com.anderson.pdfconverter
 
 import com.anderson.pdfconverter.application.service.parser.MercadoPagoParser
 import com.anderson.pdfconverter.application.service.parser.ItauParser

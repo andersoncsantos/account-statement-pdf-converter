@@ -1,4 +1,4 @@
-package com.anderson.pdf_converter.kafka
+package com.anderson.pdfconverter.kafka
 
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent

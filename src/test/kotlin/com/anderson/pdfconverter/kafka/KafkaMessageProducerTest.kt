@@ -1,4 +1,4 @@
-package com.anderson.pdf_converter.kafka
+package com.anderson.pdfconverter.kafka
 
 import com.anderson.pdf_converter.avro.TransactionAvro
 import com.anderson.pdfconverter.adapters.kafka.KafkaMessageProducer
