@@ -25,10 +25,10 @@ This document provides guidelines for agentic coding agents working on this repo
 ./gradlew test
 
 # Run specific test class
-./gradlew test --tests "com.anderson.pdfconverter.TransactionMapperTest"
+./gradlew test --tests "com.anderson.pdfconverter.ParserUnitTests"
 
 # Run specific test method
-./gradlew test --tests "com.anderson.pdfconverter.TransactionMapperTest.toAvro should convert Transaction to TransactionAvro"
+./gradlew test --tests "com.anderson.pdfconverter.NubankParserTest.canParse should return true only when Nubank markers are present"
 
 # Run tests with verbose output
 ./gradlew test --info
@@ -39,13 +39,12 @@ This document provides guidelines for agentic coding agents working on this repo
 
 ## 2. Technology Stack
 
-- **Framework:** Spring Boot 3.3.7
-- **Language:** Kotlin 1.9.25
+- **Framework:** Spring Boot 3.4.5
+- **Language:** Kotlin 2.1.21
 - **JVM:** Java 17
-- **Build Tool:** Gradle 8.14.3
+- **Build Tool:** Gradle 9.8.0 (via `./gradlew`)
 - **PDF Processing:** Apache PDFBox 2.0.29
-- **Messaging:** Apache Kafka with Avro serialization
-- **Testing:** JUnit 5, MockK, Kotest
+- **Testing:** JUnit 5, MockK 1.13.8, Kotest 5.8.0, Spring MockMvc
 
 ## 3. Project Structure
 
@@ -53,19 +52,17 @@ This project follows **Clean Architecture** with the following layers:
 
 ```
 src/main/kotlin/com/anderson/pdfconverter/
-├── adapters/           # External interfaces (HTTP, Kafka, etc.)
-│   ├── http/          # REST controllers
-│   ├── kafka/         # Kafka producers/consumers
-│   └── avro/          # Avro mappers
-├── application/       # Application services and use cases
-│   └── service/       # Business logic services
-│       └── parser/    # PDF parsers for different banks
-├── domain/           # Domain layer (entities, ports)
-│   ├── model/         # Domain models
-│   └── ports/         # Interface definitions
-├── common/            # Shared utilities
-│   └── util/          # Helper functions
-└── configuration/     # Spring configuration
+├── adapters/                  # External interfaces
+│   └── http/                  # REST controllers (PdfController, ProductController)
+├── application/               # Application services and use cases
+│   └── service/               # Business logic services
+│       └── parser/            # PDF statement parsers (ItauParser, MercadoPagoParser, NubankParser)
+├── domain/                    # Domain layer (entities, ports)
+│   ├── model/                 # Domain models (Transaction, Product)
+│   └── ports/in/              # Input port interfaces (CsvFormatter, GetProductByIdQuery)
+├── common/                    # Shared utilities
+│   └── util/                  # Helper functions (CsvEscapeUtil, MonetaryValueConverter, PdfTextExtractor)
+└── PdfConverterApplication.kt # Spring Boot entry point
 ```
 
 ## 4. Code Style Guidelines
@@ -78,10 +75,10 @@ src/main/kotlin/com/anderson/pdfconverter/
 - Avoid unnecessary complexity and over-engineering
 
 ### Naming Conventions
-- **Classes:** PascalCase (e.g., `PdfToCsvService`, `TransactionMapper`)
-- **Functions:** camelCase (e.g., `convertPdfToCsv`, `parseTransactions`)
-- **Variables:** camelCase (e.g., `inputStream`, `transactionList`)
-- **Constants:** UPPER_SNAKE_CASE (e.g., `MAX_RETRY_ATTEMPTS`)
+- **Classes:** PascalCase (e.g., `PdfStatementService`, `MercadoPagoParser`)
+- **Functions:** camelCase (e.g., `convertPdfToCsv`, `parse`)
+- **Variables:** camelCase (e.g., `inputStream`, `transactions`)
+- **Constants:** UPPER_SNAKE_CASE (e.g., `FORMULA_TRIGGERS`)
 - **Packages:** lowercase with dots (e.g., `com.anderson.pdfconverter`)
 
 ### Imports
@@ -102,22 +99,16 @@ src/main/kotlin/com/anderson/pdfconverter/
 - Use nullable types (`?`) when a value can be null
 - Avoid `Any` and `Object` types unless necessary
 
-### Error Handling
-- Use try-catch for recoverable errors
-- Let exceptions propagate for unrecoverable errors
-- Log errors with appropriate context before throwing
-- Use custom exceptions for domain-specific error cases
+### Resource & Error Handling
+- Always wrap `PDDocument` and `InputStream` instances in `.use { ... }` blocks to prevent resource leaks
+- Use `try-catch` for recoverable errors and return appropriate HTTP status codes without leaking internal exception messages
+- Log errors with SLF4J (`LoggerFactory`) with appropriate context
 - Never swallow exceptions silently
 
 ```kotlin
-// Good error handling example
-fun sendTransaction(topic: String, transaction: TransactionAvro) {
-    try {
-        kafkaTemplate.send(topic, transaction)
-    } catch (e: SerializationException) {
-        logger.error("Schema registration failed for topic: {}", topic, e)
-        throw e
-    }
+// Good resource handling example
+val text = PDDocument.load(inputStream).use { document ->
+    PDFTextStripper().getText(document)
 }
 ```
 
@@ -126,6 +117,7 @@ fun sendTransaction(topic: String, transaction: TransactionAvro) {
 ### Test Framework
 - Use **JUnit 5** as the testing framework
 - Use **MockK** for mocking
+- Use **Spring MockMvc** (`MockMvcBuilders.standaloneSetup`) for controller tests
 - Use **Kotest** for property-based testing when appropriate
 
 ### Test Structure
@@ -133,33 +125,27 @@ Follow **Given-When-Then** (BDD) structure:
 
 ```kotlin
 @Test
-fun `toAvro should convert Transaction to TransactionAvro`() {
+fun `escape should quote values containing commas`() {
     // Given
-    val transaction = Transaction(
-        date = "2024-01-15",
-        description = "Coffee Shop",
-        amount = "15.50",
-        balance = "1000.00"
-    )
+    val input = "Cafe, Padaria"
 
     // When
-    val avro = TransactionMapper.toAvro(transaction)
+    val escaped = CsvEscapeUtil.escape(input)
 
     // Then
-    assertEquals("2024-01-15", avro.getDate())
-    assertEquals("Coffee Shop", avro.getDescription())
+    assertEquals("\"Cafe, Padaria\"", escaped)
 }
 ```
 
 ### Test Naming
 - Use descriptive test names that explain the scenario
 - Format: `should [expected behavior] when [condition]`
-- Example: `should return empty list when PDF has no transactions`
+- Example: `convertPdf should return 400 when uploaded file is empty`
 
 ### Test Location
-- Unit tests: `src/test/kotlin/`
+- Unit and controller tests: `src/test/kotlin/`
 - Match package structure with main source
-- Test class name: `<ClassName>Test` or `<ClassName>PropertyTest` for property-based tests
+- Test class name: `<ClassName>Test` or `<ClassName>Tests`
 
 ## 6. Git Conventions
 
@@ -171,16 +157,17 @@ fun `toAvro should convert Transaction to TransactionAvro`() {
 
 ### Branch Naming
 - Use descriptive branch names
-- Examples: `feature/add-new-parser`, `fix/kafka-error-handling`
+- Examples: `feature/add-new-parser`, `fix/audit-issues`
 
 ## 7. Adding New Features
 
 ### Adding a New Bank Parser
 1. Create a new class implementing `PdfStatementParser` interface
-2. Implement `canParse(text: String): Boolean` for detection
-3. Implement `parse(inputStream: InputStream): List<Transaction>`
+2. Implement `canParse(text: String): Boolean` with specific bank markers
+3. Implement `parse(inputStream: InputStream): List<Transaction>` using `.use { ... }` on `PDDocument`
 4. Register as a Spring `@Component`
 5. Add detection logic in `ParserDetectorService`
+6. Add unit tests covering `canParse` and `parse`
 
 Example:
 ```kotlin
@@ -196,28 +183,18 @@ class NewBankParser : PdfStatementParser {
 }
 ```
 
-### Adding New Kafka Topics
-1. Define Avro schema in `src/main/avro/`
-2. Run `./gradlew generateAvroJava` to generate Java classes
-3. Create mapper functions in `adapters/avro/`
-4. Use `KafkaMessageProducer` to publish messages
-
 ## 8. Configuration
 
-### Environment Variables
-- Use `application.yml` for default configuration
-- Use environment-specific profiles (e.g., `application-dev.yml`)
-- Secrets should be managed via Vault (configured in `VaultSecrets.kt`)
+### Application Configuration
+- Use `src/main/resources/application.yaml` for default configuration
+- Use environment-specific profiles (e.g., `application-dev.yaml`) as needed
 
 ### Application Ports
-- Default: `8080`
-- Actuator: `8081`
-- Kafka: `9092` (local)
+- Default HTTP port: `8080`
 
 ## 9. Important Files
 
 - `build.gradle.kts` - Build configuration and dependencies
-- `src/main/resources/application.yml` - Application configuration
-- `docker-compose.yml` - Local Kafka and services setup
-- `KAFKA_SETUP.md` - Kafka setup instructions
+- `src/main/resources/application.yaml` - Application configuration
+- `doc/improvements.md` - Session improvement notes
 - `README.md` - Project overview and API documentation

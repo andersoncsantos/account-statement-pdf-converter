@@ -9,10 +9,9 @@ import java.io.InputStream
 class PdfToCsvService {
 
     fun convertPdfToCsv(inputStream: InputStream): String {
-        val document = PDDocument.load(inputStream)
-        val stripper = PDFTextStripper()
-        val text = stripper.getText(document)
-        document.close()
+        val text = PDDocument.load(inputStream).use { document ->
+            PDFTextStripper().getText(document)
+        }
 
         val linhas = text.lines()
             .map { it.trim() }

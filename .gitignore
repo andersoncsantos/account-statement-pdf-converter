@@ -42,3 +42,5 @@ out/
 ### Project Specific ###
 .kiro/
 .amazonq/
+.opencode/
+ai_context/

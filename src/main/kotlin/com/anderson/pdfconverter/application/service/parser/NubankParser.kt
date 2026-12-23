@@ -18,10 +18,10 @@ class NubankParser : PdfStatementParser {
     }
 
     override fun parse(inputStream: InputStream): List<Transaction> {
-        val document = PDDocument.load(inputStream)
-        val stripper = PDFTextStripper().apply { sortByPosition = true }
-        val text = stripper.getText(document)
-        document.close()
+        val text = PDDocument.load(inputStream).use { document ->
+            val stripper = PDFTextStripper().apply { sortByPosition = true }
+            stripper.getText(document)
+        }
 
         val transactions = mutableListOf<Transaction>()
         val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
@@ -30,11 +30,11 @@ class NubankParser : PdfStatementParser {
         var i = 0
 
         // Regex para encontrar a data no formato "DD MÊS AAAA" (ex: "04 AGO 2025")
-        val datePattern = Regex("""^(\d{2}\s+[A-Z]{3}\s+\d{4})""")
-        // Regex para extrair um valor monetário no final de uma linha
-        val valueAtEndRegex = Regex("""\s([\d.,]+)$""")
-        // Regex para identificar uma linha que contém *apenas* um valor monetário
-        val valueOnOwnLineRegex = Regex("""^[\d.,]+$""")
+        val datePattern = Regex("""^(\d{2}\s+[A-Z]{3}\s+\d{4})""", RegexOption.IGNORE_CASE)
+        // Regex para extrair um valor monetário no final de uma linha (suporta sinal negativo)
+        val valueAtEndRegex = Regex("""\s(-?[\d.,]+)$""")
+        // Regex para identificar uma linha que contém *apenas* um valor monetário (suporta sinal negativo)
+        val valueOnOwnLineRegex = Regex("""^-?[\d.,]+$""")
         // Palavras-chave que indicam o início de uma nova transação
         val transactionKeywords = listOf("Transferência", "Compra no débito", "Pagamento de fatura")
 

@@ -1,42 +1,38 @@
 # PDF Converter API
 
-A Spring Boot REST API service that converts PDF financial statements to CSV format with intelligent parser detection for multiple Brazilian banks.
+A Spring Boot REST API service that converts Brazilian bank PDF statements into UTF-8 CSV format with automatic bank parser detection and CSV formula-injection protection.
 
-## 🏗️ Architecture Overview
+## Architecture Overview
 
 ```mermaid
 graph TB
     Client[Client Application] --> Controller[PdfController]
     Controller --> Service[PdfStatementService]
     Service --> Detector[ParserDetectorService]
-    Detector --> Parser1[MercadoPagoParser]
-    Detector --> Parser2[NubankParser]
+    Detector --> Extractor[PdfTextExtractor]
+    Detector --> Parser1[NubankParser]
+    Detector --> Parser2[MercadoPagoParser]
     Detector --> Parser3[ItauParser]
-    Parser1 --> Formatter[TransactionCsvFormatter]
-    Parser2 --> Formatter
-    Parser3 --> Formatter
-    Service --> Extractor[PdfTextExtractor]
-    Formatter --> CSV[CSV Output]
+    Service --> Formatter[TransactionCsvFormatter]
+    Formatter --> Escape[CsvEscapeUtil]
+    Formatter --> CSV[UTF-8 CSV Output]
 ```
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 - Java 17+
-- Gradle 8.14.3+
+- Gradle 9.8.0+ (included via `./gradlew`)
 
 ### Running the Application
 ```bash
-# Clone and navigate to project
-cd pdf-converter
-
 # Run the application
 ./gradlew bootRun
 
 # The API will be available at http://localhost:8080
 ```
 
-## 📡 API Endpoints
+## API Endpoints
 
 ### Convert PDF to CSV
 ```http
@@ -46,275 +42,121 @@ Content-Type: multipart/form-data
 file: [PDF file]
 ```
 
-**Response:**
+**Success Response:**
 ```http
 200 OK
-Content-Type: text/plain
+Content-Type: text/csv;charset=UTF-8
 Content-Disposition: attachment; filename=extrato.csv
 
 Data,Descrição,Valor (R$)
-01/12/2023,PIX RECEBIDO,-150.00
-02/12/2023,COMPRA DÉBITO,75.50
+09/07/2025,Transferência Pix enviada,-0.01
+21/07/2025,Pagamento,0.46
 ```
 
-## 🏦 Supported Banks
+**Error Responses:**
+- `400 Bad Request`: Empty uploaded file, unsupported bank statement format, or corrupted/invalid PDF.
+- `500 Internal Server Error`: Generic error message (`Erro interno ao processar o PDF`) without exposing internal details.
 
-| Bank            | Detection Markers                 | Format Support |
-|-----------------|-----------------------------------|----------------|
-| **MercadoPago** | "DETALHE DOS MOVIMENTOS"          | ✅ Full         |
-| **Nubank**      | "Movimentações" + "nubank.com.br" | ✅ Full         |
-| **Itaú**        | "EXTRATO DE CONTA"                | ✅ Full         |
+## Supported Banks
 
-## 🔍 Parser Detection Flow
+| Bank            | Detection Markers                                      | Format Support |
+|-----------------|--------------------------------------------------------|----------------|
+| **Nubank**      | `"Movimentações"` + `"nubank.com.br"`                  | Full           |
+| **MercadoPago** | `"DETALHE DOS MOVIMENTOS"`                             | Full           |
+| **Itaú**        | `"EXTRATO DE CONTA"` (non-MercadoPago) or `"Itaú"`     | Full           |
+
+## Parser Detection Flow
 
 ```mermaid
 flowchart TD
-    Start([PDF Upload]) --> Extract[Extract Full Text]
-    Extract --> Nubank{Contains 'Movimentações' + 'nubank.com.br'?}
-    Nubank -->|Yes| NubankParser[Use NubankParser]
-    Nubank -->|No| MercadoPago{Contains 'DETALHE DOS MOVIMENTOS'?}
-    MercadoPago -->|Yes| MercadoPagoParser[Use MercadoPagoParser]
-    MercadoPago -->|No| Itau{Contains 'EXTRATO DE CONTA'?}
-    Itau -->|Yes| ItauParser[Use ItauParser]
+    Start([PDF Upload]) --> Empty{File Empty?}
+    Empty -->|Yes| BadRequest[400 Bad Request]
+    Empty -->|No| Extract[Extract Full Text]
+    Extract --> Nubank{Nubank markers?}
+    Nubank -->|Yes| NubankParser[NubankParser]
+    Nubank -->|No| MercadoPago{MercadoPago markers?}
+    MercadoPago -->|Yes| MercadoPagoParser[MercadoPagoParser]
+    MercadoPago -->|No| Itau{Itaú markers?}
+    Itau -->|Yes| ItauParser[ItauParser]
     Itau -->|No| Fallback[Try All Parsers]
-    Fallback --> Success{Parser Found?}
-    Success -->|Yes| Parse[Parse Transactions]
-    Success -->|No| Error[Return Error]
+    Fallback --> Found{Parser Found?}
+    Found -->|Yes| Parse[Parse Transactions]
+    Found -->|No| BadRequest
     NubankParser --> Parse
     MercadoPagoParser --> Parse
     ItauParser --> Parse
-    Parse --> CSV[Generate CSV]
-    CSV --> End([Return CSV])
+    Parse --> CSV[Format & Escape CSV]
+    CSV --> End([200 OK text/csv UTF-8])
 ```
 
-## 🏛️ Project Structure
+## Technology Stack
 
-```mermaid
-graph LR
-    subgraph "Controller Layer"
-        PC[PdfController]
-    end
-    
-    subgraph "Service Layer"
-        PSS[PdfStatementService]
-        PDS[ParserDetectorService]
-    end
-    
-    subgraph "Parser Layer"
-        MP[MercadoPagoParser]
-        NP[NubankParser]
-        IP[ItauParser]
-    end
-    
-    subgraph "Model Layer"
-        T[Transaction]
-    end
-    
-    subgraph "Formatter Layer"
-        CF[CsvFormatter]
-        TCF[TransactionCsvFormatter]
-    end
-    
-    subgraph "Utility Layer"
-        PTE[PdfTextExtractor]
-        MVC[MonetaryValueConverter]
-        CEU[CsvEscapeUtil]
-    end
-    
-    PC --> PSS
-    PSS --> PDS
-    PDS --> MP
-    PDS --> NP
-    PDS --> IP
-    MP --> T
-    NP --> T
-    IP --> T
-    PSS --> TCF
-    TCF --> CF
-    PSS --> PTE
-    MP --> MVC
-    NP --> MVC
-    IP --> MVC
-    CF --> CEU
-```
-
-## 🔧 Technology Stack
-
-- **Framework:** Spring Boot 3.5.7
-- **Language:** Kotlin 1.9.25
+- **Framework:** Spring Boot 3.4.5
+- **Language:** Kotlin 2.1.21
 - **JVM:** Java 17
+- **Build Tool:** Gradle 9.8.0 (wrapper)
 - **PDF Processing:** Apache PDFBox 2.0.29
-- **Messaging:** Apache Kafka (via Spring Kafka)
-- **Build Tool:** Gradle 8.14.3
-- **Testing:** JUnit 5
+- **Testing:** JUnit 5, MockK 1.13.8, Kotest 5.8.0, Spring MockMvc
 
-## 📨 Kafka Integration
-
-This project includes a local Kafka setup for event-driven capabilities. See [KAFKA_SETUP.md](KAFKA_SETUP.md) for detailed instructions.
-
-### Quick Kafka Setup
-
-```bash
-# Start Kafka and Zookeeper
-docker-compose up -d
-
-# Create a test topic
-./scripts/create-topic.sh test-topic
-
-# Publish a message
-./scripts/produce-message.sh test-topic "Hello Kafka!"
-
-# Consume messages
-./scripts/consume-messages.sh test-topic
-```
-
-### Kafka Consumer in Application
-
-The application includes a `KafkaMessageConsumer` that automatically consumes messages from the `test-topic`:
-
-```kotlin
-@Service
-class KafkaMessageConsumer {
-    @KafkaListener(topics = ["test-topic"], groupId = "pdf-converter-group")
-    fun consume(message: String) {
-        println("Received message: $message")
-    }
-}
-```
-
-To see it in action:
-1. Start Kafka: `docker-compose up -d`
-2. Start the application: `./gradlew bootRun`
-3. Publish a message: `./scripts/produce-message.sh test-topic "Test message"`
-4. Check application logs for the consumed message
-
-## 🧪 Testing
+## Testing
 
 ```bash
 # Run all tests
 ./gradlew test
 
-# Run specific test class
-./gradlew test --tests "ParserUnitTests"
-
-# Run integration tests
-./gradlew test --tests "ControllerIntegrationTests"
+# Run specific test classes
+./gradlew test --tests "com.anderson.pdfconverter.ParserUnitTests"
+./gradlew test --tests "com.anderson.pdfconverter.NubankParserTest"
+./gradlew test --tests "com.anderson.pdfconverter.CsvEscapeUtilTest"
+./gradlew test --tests "com.anderson.pdfconverter.adapters.http.PdfControllerTest"
 ```
 
-## 📊 Transaction Model
+## Domain Model
 
-```mermaid
-classDiagram
-    class Transaction {
-        +String date
-        +String description
-        +Double value
-        +Transaction(date, description, value)
-    }
-    
-    class TransactionCsvFormatter {
-        +String format(List~Transaction~)
-        -String formatTransaction(Transaction)
-    }
-    
-    class CsvFormatter {
-        +String format(List~List~String~~, List~String~)
-    }
-    
-    Transaction --> TransactionCsvFormatter
-    TransactionCsvFormatter --> CsvFormatter
-```
+- `Transaction(date: String, description: String, amount: String, balance: String? = null)`
+- `TransactionCsvFormatter` formats transactions into `Data,Descrição,Valor (R$)` and escapes descriptions via `CsvEscapeUtil` (quoting `,`, `"`, `\n`, `\r`, and neutralizing leading formula triggers `=`, `+`, `-`, `@`, `\t`, `\r`).
 
-## 🔄 Processing Pipeline
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant PC as PdfController
-    participant PSS as PdfStatementService
-    participant PDS as ParserDetectorService
-    participant P as Parser
-    participant F as Formatter
-    
-    C->>PC: POST /api/pdf/convert
-    PC->>PSS: convertToTransactionCsv(bytes)
-    PSS->>PDS: detect(bytes)
-    PDS->>P: canParse(text)
-    P-->>PDS: true/false
-    PDS-->>PSS: Selected Parser
-    PSS->>P: parse(inputStream)
-    P-->>PSS: List<Transaction>
-    PSS->>F: format(transactions)
-    F-->>PSS: CSV String
-    PSS-->>PC: CSV String
-    PC-->>C: CSV Response
-```
-
-## 🛠️ Development
+## Development
 
 ### Adding a New Bank Parser
 
-1. **Create Parser Class:**
+1. Implement `PdfStatementParser` and annotate with `@Component`:
 ```kotlin
 @Component
 class NewBankParser : PdfStatementParser {
     override fun canParse(text: String): Boolean {
         return text.contains("BANK_IDENTIFIER", ignoreCase = true)
     }
-    
+
     override fun parse(inputStream: InputStream): List<Transaction> {
-        // Implementation
+        // Use PDDocument.load(inputStream).use { ... }
     }
 }
 ```
-
-1. **Add Detection Logic:**
-```kotlin
-// In ParserDetectorService.kt
-if (fullText.contains("BANK_IDENTIFIER", ignoreCase = true)) {
-    // Detection logic
-}
-```
+2. Register detection heuristics in `ParserDetectorService.kt`.
+3. Add unit tests under `src/test/kotlin/com/anderson/pdfconverter/`.
 
 ### Build Commands
 
 ```bash
-# Clean build
+# Clean and build
 ./gradlew clean build
 
-# Generate JAR
+# Generate executable JAR
 ./gradlew bootJar
 
 # Check dependencies
 ./gradlew dependencies
 ```
 
-## 📝 Example Usage
+## Example Usage
 
-### cURL Example
 ```bash
 curl -X POST http://localhost:8080/api/pdf/convert \
   -F "file=@extrato.pdf" \
-  -H "Content-Type: multipart/form-data" \
   --output extrato.csv
 ```
 
-### Response Format
-```csv
-Data,Descrição,Valor (R$)
-01/12/2023,PIX RECEBIDO,150.00
-02/12/2023,COMPRA DÉBITO,-75.50
-03/12/2023,TRANSFERÊNCIA,-200.00
-```
-
-## 🚨 Error Handling
-
-The API handles various error scenarios:
-- **Unsupported PDF format:** Returns error message
-- **Corrupted PDF:** Returns parsing error
-- **No parser found:** Returns "unsupported bank" error
-- **Empty transactions:** Returns empty CSV with headers
-
-## 📄 License
+## License
 
 This project is licensed under the MIT License.

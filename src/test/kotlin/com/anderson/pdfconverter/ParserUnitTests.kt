@@ -69,4 +69,26 @@ class ParserUnitTests {
         assertEquals("21/07/2025", t.date)
         assertTrue(t.description.contains("Pagamento") || t.amount.isNotBlank())
     }
+
+    @Test
+    fun testMercadoPagoParser_fallbackBranchAndCaseInsensitiveHeader() {
+        val parser = MercadoPagoParser()
+        val content = "Extrato de conta\nDetalhe dos movimentos\n09/07/2025\nTransferência Pix enviada\nID: 117477181939\nValor: R$ -12,34"
+        assertTrue(parser.canParse(content))
+
+        val pdfBytes = makePdfWithText(content)
+        val transactions = parser.parse(ByteArrayInputStream(pdfBytes))
+        assertEquals(1, transactions.size)
+        assertEquals("09/07/2025", transactions.first().date)
+        assertEquals("-12.34", transactions.first().amount)
+        assertTrue(transactions.first().description.contains("Transferência Pix enviada"))
+    }
+
+    @Test
+    fun testItauParser_canParseRejectsGenericExtratoAndMercadoPago() {
+        val parser = ItauParser()
+        assertFalse(parser.canParse("EXTRATO SIMPLES DE PONTOS"))
+        assertFalse(parser.canParse("EXTRATO DE CONTA\nDETALHE DOS MOVIMENTOS"))
+        assertTrue(parser.canParse("Itaú\nEXTRATO MENSAL"))
+    }
 }

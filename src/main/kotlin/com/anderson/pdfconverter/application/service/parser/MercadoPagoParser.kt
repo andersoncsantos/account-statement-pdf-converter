@@ -18,7 +18,7 @@ class MercadoPagoParser : PdfStatementParser {
         val text = PdfTextExtractor.extractText(inputStream)
 
         // Localiza seção
-        val detailStart = text.indexOf("DETALHE DOS MOVIMENTOS")
+        val detailStart = text.indexOf("DETALHE DOS MOVIMENTOS", ignoreCase = true)
         val detailEnd = text.length
         val detailSection = if (detailStart >= 0) text.substring(detailStart, detailEnd) else text
 
@@ -53,21 +53,21 @@ class MercadoPagoParser : PdfStatementParser {
                     transactions.add(Transaction(data, descricao, valor))
                 } else {
                     val segment = content.substring(searchStart, nextDateStart)
-                    var match = idValuePattern.find(segment)
-                    if (match == null) {
-                        val idOnlyPattern = Regex("\\b(\\d{6,})\\b")
-                        val amountPattern = Regex("R\\$\\s*-?[\\d.,]+")
-                        val idOnly = idOnlyPattern.find(segment)
-                        val amountOnly = amountPattern.find(segment)
-                        if (idOnly != null && amountOnly != null) {
-                            match = idValuePattern.find("${'$'}{idOnly.value} ${'$'}{amountOnly.value}")
-                        }
-                    }
+                    val match = idValuePattern.find(segment)
                     if (match != null) {
                         val valor = MonetaryValueConverter.convertBrazilianFormat(match.groupValues[2])
                         val descricaoRaw = segment.substring(0, match.range.first)
                         val descricao = descricaoRaw.replace(Regex("\\s+"), " ").trim()
                         transactions.add(Transaction(data, descricao, valor))
+                    } else {
+                        val idOnly = Regex("\\b(\\d{6,})\\b").find(segment)
+                        val amountOnly = Regex("R\\$\\s*(-?[\\d.,]+)").find(segment)
+                        if (idOnly != null && amountOnly != null) {
+                            val valor = MonetaryValueConverter.convertBrazilianFormat(amountOnly.groupValues[1])
+                            val descEnd = minOf(idOnly.range.first, amountOnly.range.first)
+                            val descricao = segment.substring(0, descEnd).replace(Regex("\\s+"), " ").trim()
+                            transactions.add(Transaction(data, descricao, valor))
+                        }
                     }
                 }
             }

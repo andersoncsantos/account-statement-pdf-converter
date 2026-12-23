@@ -10,21 +10,25 @@ import java.io.InputStream
 class ItauParser : PdfStatementParser {
 
     override fun canParse(text: String): Boolean {
-        // heurística simples: extratos Itaú costumam conter a palavra 'EXTRATO DE CONTA'
-        return text.contains("EXTRATO DE CONTA", ignoreCase = true) || text.contains("EXTRATO", ignoreCase = true)
+        // Heurística: extratos Itaú contêm 'EXTRATO DE CONTA' ou referências ao banco Itaú,
+        // evitando falso positivo para documentos genéricos com a palavra 'EXTRATO'
+        val hasItauMarker = text.contains("itau", ignoreCase = true) ||
+            text.contains("itaú", ignoreCase = true)
+        return (text.contains("EXTRATO DE CONTA", ignoreCase = true) && !text.contains("DETALHE DOS MOVIMENTOS", ignoreCase = true)) ||
+            (hasItauMarker && text.contains("EXTRATO", ignoreCase = true))
     }
 
     override fun parse(inputStream: InputStream): List<Transaction> {
         val text = PdfTextExtractor.extractText(inputStream)
 
+        val dateAtStartRegex = Regex("""^\d{2}/\d{2}/\d{4}""")
         val linhas = text.lines()
             .map { it.trim() }
             .filter { it.isNotBlank() }
-            .filter { Regex("""\d{2}/\d{2}/\d{4}""").containsMatchIn(it) }
+            .filter { dateAtStartRegex.containsMatchIn(it) }
             .filterNot { it.contains("SALDO ANTERIOR", ignoreCase = true) }
             .filterNot { it.contains("SALDO DO DIA", ignoreCase = true) }
             .filterNot { it.contains("SALDO TOTAL", ignoreCase = true) }
-
 
         val transactions = mutableListOf<Transaction>()
         val valorRegex = Regex("""-?\d{1,3}(?:\.\d{3})*,\d{2}""")
@@ -32,9 +36,14 @@ class ItauParser : PdfStatementParser {
         for (linha in linhas) {
             val partes = linha.split(" ").filter { it.isNotBlank() }
             val data = partes.first()
-            val valorRaw = partes.find { valorRegex.matches(it) } ?: ""
+            val valorIndex = partes.indexOfFirst { valorRegex.matches(it) }
+            val valorRaw = if (valorIndex >= 0) partes[valorIndex] else ""
             val valor = MonetaryValueConverter.convertBrazilianFormat(valorRaw)
-            val lancamento = partes.drop(1).filter { it != valorRaw }.joinToString(" ")
+            val lancamento = partes
+                .mapIndexedNotNull { index, token ->
+                    if (index == 0 || index == valorIndex) null else token
+                }
+                .joinToString(" ")
             transactions.add(Transaction(data, lancamento, valor))
         }
 

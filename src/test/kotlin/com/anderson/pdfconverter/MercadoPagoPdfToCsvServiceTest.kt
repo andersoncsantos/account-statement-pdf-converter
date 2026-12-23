@@ -23,7 +23,7 @@ class MercadoPagoPdfToCsvServiceTest {
         val itau = ItauParser()
         val detector = ParserDetectorService(listOf(mercado, itau))
         val csvFormatter = TransactionCsvFormatter()
-        val service = PdfStatementService(listOf(mercado, itau), detector, csvFormatter)
+        val service = PdfStatementService(detector, csvFormatter)
 
         FileInputStream(file).use { fis ->
             val csv = service.convertPdfToCsv(fis)
@@ -44,7 +44,7 @@ class MercadoPagoPdfToCsvServiceTest {
         val itau = ItauParser()
         val detector = ParserDetectorService(listOf(mercado, itau))
         val csvFormatter = TransactionCsvFormatter()
-        val service = PdfStatementService(listOf(mercado, itau), detector, csvFormatter)
+        val service = PdfStatementService(detector, csvFormatter)
 
         FileInputStream(file).use { fis ->
             val csv = service.convertPdfToCsv(fis)

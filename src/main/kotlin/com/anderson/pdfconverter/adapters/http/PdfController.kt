@@ -1,8 +1,6 @@
 package com.anderson.pdfconverter.adapters.http
 
-import com.anderson.pdfconverter.domain.ports.`in`.CsvFormatter
-import com.anderson.pdfconverter.application.service.parser.PdfStatementParser
-import com.anderson.pdfconverter.application.service.ParserDetectorService
+import com.anderson.pdfconverter.application.service.PdfStatementService
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
@@ -13,42 +11,49 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import java.io.IOException
+import java.nio.charset.StandardCharsets
 
 @RestController
 @RequestMapping("/api/pdf")
 class PdfController(
-    private val detector: ParserDetectorService,
-    private val csvFormatter: CsvFormatter
+    private val pdfStatementService: PdfStatementService
 ) {
 
     private val logger = LoggerFactory.getLogger(PdfController::class.java)
+    private val csvMediaType = MediaType("text", "csv", StandardCharsets.UTF_8)
 
     @PostMapping("/convert", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun convertPdf(
         @RequestParam("file") file: MultipartFile
     ): ResponseEntity<String> {
-        return try {
-            // Lê todo o arquivo em memória e detecta o parser pela primeira página
-            val bytes = file.inputStream.readAllBytes()
-            val parser: PdfStatementParser? = detector.detect(bytes)
-            if (parser == null) {
-                logger.warn("Parser não detectado para o PDF recebido")
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body("Não foi possível detectar automaticamente o parser para esse PDF")
-            }
-            logger.info("Parser detectado: ${parser::class.java.simpleName}")
+        if (file.isEmpty) {
+            logger.warn("Arquivo PDF recebido está vazio")
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body("O arquivo enviado está vazio")
+        }
 
-            val transactions = parser.parse(bytes.inputStream())
-            val csv = csvFormatter.format(transactions)
+        return try {
+            val csv = file.inputStream.use { input ->
+                pdfStatementService.convertPdfToCsv(input)
+            }
 
             ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=extrato.csv")
-                .contentType(MediaType.TEXT_PLAIN)
+                .contentType(csvMediaType)
                 .body(csv)
+        } catch (ex: IllegalArgumentException) {
+            logger.warn("PDF não suportado: {}", ex.message)
+            ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ex.message ?: "Não foi possível detectar automaticamente o parser para esse PDF")
+        } catch (ex: IOException) {
+            logger.warn("Arquivo PDF inválido ou corrompido: {}", ex.message)
+            ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body("Arquivo PDF inválido ou corrompido")
         } catch (ex: Exception) {
             logger.error("Erro ao processar PDF", ex)
-            val message = "Erro ao processar PDF: ${ex.message}"
-            ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(message)
+            ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body("Erro interno ao processar o PDF")
         }
     }
 }
